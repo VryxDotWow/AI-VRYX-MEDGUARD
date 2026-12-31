@@ -1,5 +1,5 @@
 """Inquiry-only multi-medicine research workflow; no database or persistent history."""
-import asyncio, hashlib, json
+import asyncio, hashlib, json, re
 from app.integrations.fastrouter import chat_completion, FastRouterNotConfigured
 from app.integrations.web_search import search_web
 from app.integrations.medical_sources import rxnorm_search, openfda_label_search, pubmed_search
@@ -13,51 +13,51 @@ def normalize_medicines(medicines):
     key = "||".join(vals)
     return vals, hashlib.sha256(key.encode()).hexdigest(), key
 
-def extract_text_from_uploads(uploaded_files):
-    """Extract readable text from uploaded PDFs/images for user review.
+def _parse_ai_json(content):
+    """Parse a JSON object from common OpenAI-compatible model response formats."""
+    text = (content or "").strip()
+    text = re.sub(r"^\`\`\`(?:json)?\s*|\s*\`\`\`$", "", text, flags=re.I)
+    try:
+        value=json.loads(text)
+        return value if isinstance(value, dict) else {"summary": text}
+    except Exception:
+        match=re.search(r"\{.*\}", text, flags=re.S)
+        if match:
+            try:
+                value=json.loads(match.group(0))
+                if isinstance(value, dict): return value
+            except Exception:
+                pass
+    return {"summary": text or "The AI provider returned an empty response.", "evidence_gaps":["The AI response was not valid structured JSON. Review the source evidence below."]}
 
-    PDF text extraction uses pypdf. Image OCR uses pytesseract when both the
-    Python package and local Tesseract executable are installed. Extracted
-    text is never treated as a confirmed medicine list automatically.
-    """
-    combined=[]
-    notes=[]
+def extract_text_from_uploads(uploaded_files):
+    """Extract readable text from uploaded PDFs/images for user review."""
+    combined=[]; notes=[]
     for uploaded in uploaded_files or []:
         filename=getattr(uploaded, "name", "uploaded_file")
         data=uploaded.getvalue() if hasattr(uploaded, "getvalue") else uploaded.read()
         suffix=filename.lower().rsplit(".", 1)[-1] if "." in filename else ""
         try:
             if suffix == "pdf":
-                try:
-                    from pypdf import PdfReader
-                    import io
-                    reader=PdfReader(io.BytesIO(data))
-                    pages=[page.extract_text() or "" for page in reader.pages]
-                    text="\n".join(pages).strip()
-                    if text:
-                        combined.append(f"--- {filename} ---\n{text}")
-                    else:
-                        notes.append(f"{filename}: no selectable text found. Scanned PDF OCR is not enabled in this build.")
-                except ImportError:
-                    notes.append(f"{filename}: install pypdf to extract PDF text.")
+                from pypdf import PdfReader
+                import io
+                reader=PdfReader(io.BytesIO(data))
+                text="\n".join(page.extract_text() or "" for page in reader.pages).strip()
+                if text: combined.append(f"--- {filename} ---\n{text}")
+                else: notes.append(f"{filename}: no selectable text found. Scanned PDF OCR is not enabled in this build.")
             elif suffix in {"png","jpg","jpeg"}:
+                from PIL import Image
+                import io
+                image=Image.open(io.BytesIO(data)).convert("RGB")
                 try:
-                    from PIL import Image
-                    import io
-                    image=Image.open(io.BytesIO(data)).convert("RGB")
-                    try:
-                        import pytesseract
-                        text=pytesseract.image_to_string(image).strip()
-                        if text:
-                            combined.append(f"--- {filename} ---\n{text}")
-                        else:
-                            notes.append(f"{filename}: OCR did not detect readable text.")
-                    except ImportError:
-                        notes.append(f"{filename}: image OCR requires the pytesseract package and the local Tesseract OCR application.")
-                    except Exception as exc:
-                        notes.append(f"{filename}: OCR unavailable ({type(exc).__name__}). Check local Tesseract installation.")
+                    import pytesseract
+                    text=pytesseract.image_to_string(image).strip()
+                    if text: combined.append(f"--- {filename} ---\n{text}")
+                    else: notes.append(f"{filename}: OCR did not detect readable text.")
+                except ImportError:
+                    notes.append(f"{filename}: image OCR requires pytesseract and Tesseract.")
                 except Exception as exc:
-                    notes.append(f"{filename}: image could not be read ({type(exc).__name__}).")
+                    notes.append(f"{filename}: OCR unavailable ({type(exc).__name__}). Check Tesseract installation.")
             else:
                 notes.append(f"{filename}: unsupported file type.")
         except Exception as exc:
@@ -69,25 +69,54 @@ async def analyze_combination(medicine_names, symptoms="", force_refresh=False):
     if not meds: raise ValueError("Enter at least one medicine.")
     vals, digest, key=normalize_medicines(meds)
     evidence=[]; search_used=False
-    # Retrieve label/identity evidence per medicine; failures are recorded, not silently treated as no risk.
-    async def get_label(name):
-        try: return {"medicine":name,"source":"openFDA","data":await openfda_label_search(name)}
-        except Exception as exc: return {"medicine":name,"source":"openFDA","error":str(exc)[:250]}
-    label_results=await asyncio.gather(*(get_label(n) for n in vals))
-    evidence.extend(label_results)
-    # Always retrieve current evidence for this inquiry; no cache or history is retained.
-    query="drug interaction " + " and ".join(vals) + " side effects"
-    web=await search_web(query); search_used=web.get("status")=="ok"
-    evidence.append({"source":"Free web search", **web})
+
+    async def get_sources(name):
+        async def safe_call(label, fn):
+            try: return {"medicine":name,"source":label,"data":await fn(name)}
+            except Exception as exc: return {"medicine":name,"source":label,"error":f"{type(exc).__name__}: {str(exc)[:220]}"}
+        return await asyncio.gather(
+            safe_call("openFDA official drug label", openfda_label_search),
+            safe_call("NIH RxNorm active ingredient and drug identity", rxnorm_search),
+        )
+
+    source_groups=await asyncio.gather(*(get_sources(n) for n in vals))
+    for group in source_groups: evidence.extend(group)
+
+    query=" ".join(["official active ingredients", "common side effects", "serious adverse reactions", "warnings", "drug interaction"] + vals)
     try:
-        ai=await chat_completion([{"role":"system","content":"You are MedGuardAI's evidence synthesis agent. Do not diagnose, prescribe, infer safety from absence of evidence, or invent interactions. Distinguish established label evidence, uncertain hypotheses, and user-reported symptoms. State when evidence is insufficient. Return concise JSON with keys: summary, individual_medicine_notes, possible_combination_concerns, user_reported_symptoms_context, evidence_gaps, urgent_care_guidance. Do not claim causal attribution."},
-            {"role":"user","content":json.dumps({"medicines":vals,"user_reported_symptoms":symptoms,"retrieved_evidence":evidence},ensure_ascii=False)}])
-        content=ai.get("choices",[{}])[0].get("message",{}).get("content","")
-        findings={"ai_response":content}
-    except FastRouterNotConfigured as exc:
-        findings={"status":"ai_not_configured","message":str(exc),"summary":"Evidence retrieval completed where available, but no AI synthesis was performed."}
+        web=await search_web(query)
     except Exception as exc:
-        findings={"status":"ai_unavailable","message":str(exc)[:300],"summary":"AI synthesis could not be completed. Retrieved source material is shown for review."}
+        web={"status":"error","message":f"{type(exc).__name__}: {str(exc)[:220]}","results":[]}
+    search_used=web.get("status")=="ok"
+    evidence.append({"source":"Free web search","query":query,**web})
+
+    system_prompt="""You are MedGuardAI V2, an evidence synthesis assistant. Analyse each medicine separately and the combination.
+Use ONLY facts supported by the supplied evidence. Never invent an ingredient, side effect, indication, interaction, dose, or source.
+For EACH medicine return:
+- medicine: exact user-entered name
+- active_ingredients: list of generic active ingredient names and strengths only when supported by official label/RxNorm evidence; otherwise say 'Not confirmed in sources checked'
+- uses: supported approved uses
+- common_side_effects: documented common effects
+- serious_side_effects: serious adverse reactions and warning signs
+- precautions: contraindications, interactions, pregnancy/lactation or other warnings only if supported
+- source_urls: URLs of sources supporting the profile
+Then return possible_combination_concerns, evidence_gaps, urgent_care_guidance, and sources (title,publisher,url,what_it_supports).
+If the supplied sources do not contain label details, clearly say 'Not found in sources checked'. Do not state that a medicine is safe just because no interaction was found.
+Return ONE valid JSON object with keys: summary, medicine_profiles, possible_combination_concerns, evidence_gaps, urgent_care_guidance, sources. No markdown fences."""
+    try:
+        ai=await chat_completion([
+            {"role":"system","content":system_prompt},
+            {"role":"user","content":json.dumps({"medicines":vals,"user_reported_symptoms":symptoms,"retrieved_evidence":evidence},ensure_ascii=False)}
+        ])
+        raw=ai.get("choices",[{}])[0].get("message",{}).get("content","")
+        findings=_parse_ai_json(raw)
+        if not findings.get("medicine_profiles"):
+            findings.setdefault("evidence_gaps",[])
+            findings["evidence_gaps"].append("The AI did not return individual medicine profiles. Check the retrieved source evidence.")
+    except FastRouterNotConfigured as exc:
+        findings={"status":"ai_not_configured","message":str(exc),"summary":"Evidence was retrieved where available, but AI synthesis was not performed. Configure the free-tier FastRouter/Groq connection to receive side-effect and ingredient summaries.","medicine_profiles":[]}
+    except Exception as exc:
+        findings={"status":"ai_unavailable","message":str(exc)[:300],"summary":"AI synthesis could not be completed. Retrieved official source material is shown below.","medicine_profiles":[]}
     return {"status":"new_analysis","database_used":False,"web_search_used":search_used,"medicines":vals,"findings":findings,"evidence":evidence,
             "evidence_status":"needs_clinical_review",
-            "note":"No validated drug-interaction database is connected. This is not proof that the combination is safe or unsafe."}
+            "note":"This is informational, not a diagnosis or a clinically validated interaction checker. Confirm medicine ingredients and advice with a pharmacist or clinician."}
