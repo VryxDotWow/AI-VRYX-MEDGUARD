@@ -255,12 +255,12 @@ if page in ["Dashboard","New Analysis"]:
                         continue
                     with st.expander(str(profile.get("medicine", "Medicine")), expanded=True):
                         for heading,key in [
+                            ("Active chemical ingredients", "active_ingredients"),
                             ("What it is used for", "uses"),
                             ("Common side effects", "common_side_effects"),
                             ("Serious side effects / warnings", "serious_side_effects"),
-                            ("Precautions", "precautions"),
-                        ]:
-                            value=profile.get(key)
+                            ("Precautions and contraindications", "precautions"),
+                        ]:                            value=profile.get(key)
                             if value:
                                 st.markdown(f"**{heading}**")
                                 st.write(value)
