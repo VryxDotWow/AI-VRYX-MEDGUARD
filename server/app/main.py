@@ -76,16 +76,18 @@ section[data-testid=stSidebar]{background:#080808;border-right:1px solid #A88732
 section[data-testid=stSidebar] *{color:#E9C65C!important}
 h1,h2,h3,p,label{color:#E9C65C}
 div[data-testid=stMetric],div[data-testid=stFileUploader],div[data-testid=stTextArea],div[data-testid=stTextInput]{background:#121212;border:1px solid #80631E;border-radius:9px;padding:5px}
-div[data-testid="stButton"] > button,
-div[data-testid="stButton"] > button *,
-.stButton > button,
-.stButton > button span,
-.stButton > button p{background:linear-gradient(135deg,#BFE8FF,#83C9F0)!important;color:#000000!important;-webkit-text-fill-color:#000000!important;border-color:#A8DDF8!important;border-radius:8px;font-weight:800;min-height:32px;padding:3px 10px}
-div[data-testid="stButton"] > button:hover,
-div[data-testid="stButton"] > button:hover *,
-.stButton > button:hover{background:#DDF4FF!important;color:#000000!important;-webkit-text-fill-color:#000000!important;border-color:#DDF4FF!important}
-div[data-testid="stButton"] > button:disabled,
-div[data-testid="stButton"] > button:disabled *{background:#A9D8EE!important;color:#000000!important;-webkit-text-fill-color:#000000!important;opacity:.72}
+div[data-testid="stButton"] button,
+div[data-testid="stButton"] button *,
+.stButton button,
+.stButton button span,
+.stButton button p,
+button[kind="primary"],
+button[kind="primary"] *,
+button[kind="secondary"],
+button[kind="secondary"] *{color:#000!important;-webkit-text-fill-color:#000!important}
+div[data-testid="stButton"] button{background:#A9DDF8!important;border:1px solid #83C9F0!important;border-radius:8px;font-weight:800;min-height:32px;padding:3px 10px}
+div[data-testid="stButton"] button:hover{background:#DDF4FF!important}
+div[data-testid="stButton"] button:disabled{background:#A9D8EE!important;opacity:.72}
 .med-card-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0;margin:0;padding:0;line-height:1}.med-card{background:linear-gradient(145deg,#151515,#090909);border:1px solid #80631E;border-radius:0;padding:3px 5px;min-height:0;height:auto;box-shadow:none;margin:0;line-height:1.05}
 .med-card .ico{font-size:14px;line-height:1}.med-card h3{margin:2px 0;color:#F5D76E;font-size:11px;line-height:1.1}.med-card p{margin:1px 0 0;color:#C7B77F;font-size:9px;line-height:1.1}
 .hero{background:radial-gradient(circle at 80% 20%,#073b4244,transparent 35%),linear-gradient(120deg,#111,#030303);border:1px solid #A88732;border-radius:9px;padding:4px 8px;margin-bottom:3px}
@@ -280,7 +282,7 @@ if page in ["Dashboard","New Analysis"]:
         else: st.error(result.get("message","Analysis unavailable"))
         st.write("**Medicines reviewed:**",", ".join(result.get("medicines",[])))
         findings=result.get("findings",{})
-        if isinstance(findings, dict) and findings.get("summary"):
+        if isinstance(findings, dict) and (findings.get("summary") or findings.get("medicine_profiles")):
             st.markdown("### Evidence-based assessment")
             st.write(findings.get("summary"))
             profiles=findings.get("medicine_profiles", [])
