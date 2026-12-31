@@ -71,17 +71,24 @@ def poll_analysis_job():
 # Page configuration is managed by streamlit_app.py.
 
 st.markdown("""<style>
-.stApp{background:#050505;color:#F4D77A}.block-container{padding-top:.25rem;padding-bottom:.3rem;max-width:1500px}
+.stApp{background:#050505;color:#F4D77A}.block-container{padding-top:0;padding-bottom:.15rem;max-width:1500px}
 section[data-testid=stSidebar]{background:#080808;border-right:1px solid #A88732}
 section[data-testid=stSidebar] *{color:#E9C65C!important}
 h1,h2,h3,p,label{color:#E9C65C}
-div[data-testid=stMetric],div[data-testid=stFileUploader],div[data-testid=stTextArea],div[data-testid=stTextInput]{background:#121212;border:1px solid #80631E;border-radius:14px;padding:10px}
-.stButton>button{background:linear-gradient(135deg,#F7D56B,#B8860B);color:#080808;border:1px solid #F7D56B;border-radius:12px;font-weight:800;min-height:46px}
+div[data-testid=stMetric],div[data-testid=stFileUploader],div[data-testid=stTextArea],div[data-testid=stTextInput]{background:#121212;border:1px solid #80631E;border-radius:9px;padding:5px}
+.stButton>button{background:linear-gradient(135deg,#F7D56B,#B8860B);color:#080808;border:1px solid #F7D56B;border-radius:8px;font-weight:800;min-height:32px;padding:3px 10px}
 .stButton>button:hover{background:#FFE69A;color:#000;border-color:#FFE69A}
-.med-card-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;margin:0;padding:0;line-height:1}.med-card{background:linear-gradient(145deg,#151515,#090909);border:1px solid #80631E;border-radius:0;padding:3px 6px;min-height:0;height:auto;box-shadow:none;margin:0;line-height:1.1}
-.med-card .ico{font-size:16px;line-height:1}.med-card h3{margin:2px 0;color:#F5D76E;font-size:13px;line-height:1.15}.med-card p{margin:1px 0 0;color:#C7B77F;font-size:10px;line-height:1.15}
-.hero{background:radial-gradient(circle at 80% 20%,#073b4244,transparent 35%),linear-gradient(120deg,#111,#030303);border:1px solid #A88732;border-radius:12px;padding:8px 11px;margin-bottom:7px}
-.vryx{font-size:68px;line-height:1}.muted{color:#B7A675;font-size:13px}.stAlert{border-radius:12px}
+.med-card-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0;margin:0;padding:0;line-height:1}.med-card{background:linear-gradient(145deg,#151515,#090909);border:1px solid #80631E;border-radius:0;padding:3px 5px;min-height:0;height:auto;box-shadow:none;margin:0;line-height:1.05}
+.med-card .ico{font-size:14px;line-height:1}.med-card h3{margin:2px 0;color:#F5D76E;font-size:11px;line-height:1.1}.med-card p{margin:1px 0 0;color:#C7B77F;font-size:9px;line-height:1.1}
+.hero{background:radial-gradient(circle at 80% 20%,#073b4244,transparent 35%),linear-gradient(120deg,#111,#030303);border:1px solid #A88732;border-radius:9px;padding:4px 8px;margin-bottom:3px}
+.hero p{margin:2px 0!important;font-size:11px!important;line-height:1.15!important}
+.hero div[style*="font-size:30px"]{font-size:20px!important;line-height:1!important}
+.hero div[style*="font-size:16px"]{font-size:12px!important;line-height:1.1!important}
+.hero div[style*="font-size:48px"]{font-size:25px!important}
+.hero div[style*="font-size:44px"]{font-size:25px!important}
+.vryx{font-size:68px;line-height:1}.muted{color:#B7A675;font-size:13px}.stAlert{border-radius:8px}
+h1{font-size:1.65rem!important;margin:.15rem 0!important}h2{font-size:1.25rem!important;margin:.25rem 0!important}h3{font-size:1rem!important;margin:.2rem 0!important}
+@media(max-width:900px){.med-card-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 /* Uniform, clickable thumbnails. Clicking an image opens the inline Y/N delete choice. */
 div[class*="st-key-thumb_"]{position:relative;border:1px solid #80631E;border-radius:10px;overflow:hidden;background:#101010;padding:4px;margin-bottom:8px}
 div[class*="st-key-thumb_"] [data-testid="stImage"] img{display:block;width:100%;height:132px;object-fit:cover;border-radius:7px}
@@ -100,14 +107,14 @@ with st.sidebar:
 # Inquiry-only mode: no database connection, cache, or persistent analysis history.
 
 if page in ["Dashboard","New Analysis"]:
-    col_logo,col_title,col_status=st.columns([1,5,1])
+    col_logo,col_title,col_status=st.columns([.55,5,.7],gap="small")
     with col_logo:
-        if LOGO.exists(): st.image(str(LOGO),width=85)
-        else: st.markdown("<div style='font-size:42px'>💊</div>",unsafe_allow_html=True)
+        if LOGO.exists(): st.image(str(LOGO),width=55)
+        else: st.markdown("<div style='font-size:28px'>💊</div>",unsafe_allow_html=True)
     with col_title:
         st.markdown("# MedGuard<span style='color:#00B8B8'>AI</span>",unsafe_allow_html=True)
         st.caption("MEDICINE SAFETY INTELLIGENCE • VERSION 2")
-    with col_status: st.success("Wi-Fi / ONLINE" if True else "OFFLINE")
+    with col_status: st.caption("WI-FI / ONLINE")
     st.markdown("""<div class='hero'><div style='display:flex;gap:22px;align-items:center;flex-wrap:wrap'>
     <div style='font-size:48px'>🤖</div><div style='flex:1;min-width:260px'><div style='font-size:30px;font-weight:900;color:#F5D76E'>Vryx</div>
     <div style='font-size:16px;color:#fff'>MedGuardAI Assistant</div><p style='color:#D9C98F'>Hello! I’m Vryx. Add or upload medicines and I’ll research medicine information, side effects, warnings and supported interactions with source references.</p></div>
