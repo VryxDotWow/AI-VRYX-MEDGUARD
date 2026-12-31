@@ -78,7 +78,7 @@ h1,h2,h3,p,label{color:#E9C65C}
 div[data-testid=stMetric],div[data-testid=stFileUploader],div[data-testid=stTextArea],div[data-testid=stTextInput]{background:#121212;border:1px solid #80631E;border-radius:14px;padding:10px}
 .stButton>button{background:linear-gradient(135deg,#F7D56B,#B8860B);color:#080808;border:1px solid #F7D56B;border-radius:12px;font-weight:800;min-height:46px}
 .stButton>button:hover{background:#FFE69A;color:#000;border-color:#FFE69A}
-.med-card-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px 5px;margin:0;padding:0}.med-card{background:linear-gradient(145deg,#151515,#090909);border:1px solid #80631E;border-radius:8px;padding:5px 7px;min-height:0;height:auto;box-shadow:0 0 6px #8b6a2010;margin:0}
+.med-card-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;margin:0;padding:0;line-height:1}.med-card{background:linear-gradient(145deg,#151515,#090909);border:1px solid #80631E;border-radius:0;padding:3px 6px;min-height:0;height:auto;box-shadow:none;margin:0;line-height:1.1}
 .med-card .ico{font-size:16px;line-height:1}.med-card h3{margin:2px 0;color:#F5D76E;font-size:13px;line-height:1.15}.med-card p{margin:1px 0 0;color:#C7B77F;font-size:10px;line-height:1.15}
 .hero{background:radial-gradient(circle at 80% 20%,#073b4244,transparent 35%),linear-gradient(120deg,#111,#030303);border:1px solid #A88732;border-radius:12px;padding:8px 11px;margin-bottom:7px}
 .vryx{font-size:68px;line-height:1}.muted{color:#B7A675;font-size:13px}.stAlert{border-radius:12px}
