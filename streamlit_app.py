@@ -11,7 +11,11 @@ ROOT = Path(__file__).resolve().parent
 SERVER_DIR = ROOT / "server"
 sys.path.insert(0, str(SERVER_DIR))
 
-# Load only non-empty app secrets. No database is required by this inquiry-only app.
+st.set_page_config(page_title="MedGuardAI V2", page_icon="💊", layout="wide", initial_sidebar_state="expanded")
+startup = st.empty()
+startup.info("MedGuardAI V2 is starting. Loading the medicine safety dashboard…")
+
+# Load only non-empty app secrets. No database is required for startup.
 for key in (
     "FASTROUTER_API_KEY",
     "FASTROUTER_BASE_URL",
@@ -26,15 +30,12 @@ for key in (
     if value:
         os.environ[key] = str(value)
 
-# Give the browser visible content immediately, then load the full dashboard.
 try:
     importlib.import_module("app.main")
+    startup.empty()
 except Exception as exc:
-    st.error("MedGuardAI V2 dashboard startup failed.")
+    startup.error("MedGuardAI V2 dashboard startup failed.")
     st.markdown("### Exact startup error")
     st.code("".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
-    st.info(
-        "This diagnostic is shown instead of a blank page. "
-        "Do not share API keys or other secrets when reporting the error."
-    )
+    st.info("Share this error text without any API keys or other secrets.")
     st.stop()
