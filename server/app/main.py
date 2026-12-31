@@ -206,13 +206,34 @@ if page in ["Dashboard","New Analysis"]:
                 st.text(extracted_text[:12000])
             st.caption("Review the extracted text and confirm medicine names on the right.")
     with right:
-        st.markdown("**Medicine names — confirm each medicine and strength**")
+        st.markdown("**Confirm medicine names and strengths**")
+        st.caption("Start with one medicine. Add another field only when you need it.")
+        if "medicine_entry_count" not in st.session_state:
+            st.session_state["medicine_entry_count"] = 1
+        entry_count = st.session_state["medicine_entry_count"]
+        add_col, remove_col = st.columns([1,1], gap="small")
+        with add_col:
+            if st.button("＋ Add medicine", key="add_medicine_entry", use_container_width=True, disabled=entry_count >= 10):
+                st.session_state["medicine_entry_count"] = min(10, entry_count + 1)
+                st.rerun()
+        with remove_col:
+            if st.button("− Remove last", key="remove_medicine_entry", use_container_width=True, disabled=entry_count <= 1):
+                last_key = f"medicine_entry_{entry_count - 1}"
+                st.session_state.pop(last_key, None)
+                st.session_state["medicine_entry_count"] = max(1, entry_count - 1)
+                st.rerun()
         medicine_entries=[]
-        for i in range(10):
-            val=st.text_input(f"{i+1}.",key=f"medicine_entry_{i}",placeholder="Enter medicine name and strength")
-            if val.strip(): medicine_entries.append(val.strip())
-        with st.expander("Add more medicines"):
-            extra=st.text_area("Additional medicine names (one per line)",key="extra_medicine_entries",height=90)
+        for i in range(st.session_state["medicine_entry_count"]):
+            val=st.text_input(
+                f"Medicine {i+1}",
+                key=f"medicine_entry_{i}",
+                placeholder="Medicine name and strength (e.g. amlodipine 5 mg)",
+                label_visibility="collapsed" if i == 0 else "visible",
+            )
+            if val.strip():
+                medicine_entries.append(val.strip())
+        with st.expander("Paste a list instead"):
+            extra=st.text_area("One medicine per line",key="extra_medicine_entries",height=70)
             medicine_entries.extend([x.strip() for x in extra.splitlines() if x.strip()])
     names=list(dict.fromkeys(medicine_entries))
     force_refresh=st.checkbox("Force Fresh Research",value=False,help="Retrieve current medical evidence for this inquiry. No prior inquiry is stored.")
