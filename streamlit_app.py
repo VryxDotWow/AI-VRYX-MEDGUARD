@@ -27,7 +27,6 @@ for key in (
         os.environ[key] = str(value)
 
 # Give the browser visible content immediately, then load the full dashboard.
-st.set_page_config(page_title="MedGuardAI V2", page_icon="💊", layout="wide")
 try:
     importlib.import_module("app.main")
 except Exception as exc:
