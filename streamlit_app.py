@@ -31,7 +31,10 @@ for key in (
         os.environ[key] = str(value)
 
 try:
-    importlib.import_module("app.main")
+    if "app.main" in sys.modules:
+        importlib.reload(sys.modules["app.main"])
+    else:
+        importlib.import_module("app.main")
     startup.empty()
 except Exception as exc:
     startup.error("MedGuardAI V2 dashboard startup failed.")
