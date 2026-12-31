@@ -318,6 +318,22 @@ if page in ["Dashboard","New Analysis"]:
                         profile_sources=profile.get("source_urls", [])
                         if profile_sources:
                             st.caption("Supporting source URLs: " + " · ".join(profile_sources))
+            st.markdown("### Combined side effects and interaction assessment")
+            if len(result.get("medicines", [])) >= 2:
+                severity=findings.get("interaction_severity","Unable to determine from the sources checked.")
+                st.markdown(f"**Interaction severity:** {severity}")
+                combined=findings.get("combined_side_effects")
+                if combined:
+                    st.markdown("**Possible side effects when these medicines are taken together**")
+                    st.write(combined)
+                else:
+                    st.warning("Combined side effects were not established in the returned evidence. Review the interaction findings and source limitations below; this does not mean the combination is safe.")
+                mechanism=findings.get("interaction_mechanism")
+                if mechanism:
+                    st.markdown("**Interaction mechanism**")
+                    st.write(mechanism)
+            else:
+                st.info("Enter at least two confirmed medicines to receive a combined side-effect and interaction assessment.")
             for heading,key in [
                 ("Possible medicine interactions", "possible_combination_concerns"),
                 ("Evidence gaps", "evidence_gaps"),
