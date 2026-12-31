@@ -37,6 +37,31 @@ def _as_text(value):
         return "\\n".join(str(x) for x in value if x)
     return str(value)
 
+async def _resolve_medicine_with_llm(name):
+    """Ask the configured LLM for likely brand/generic identity candidates; never treat them as verified."""
+    prompt="""Identify possible generic active ingredient names for the medicine supplied.
+Return JSON only: {"entered_name":"...","generic_candidates":["..."],"brand_identity_confidence":"high|medium|low","notes":"..."}.
+Do not guess a strength. If the brand is ambiguous, return an empty candidate list and explain why.
+This is a search-expansion hint only, not verified medical evidence."""
+    try:
+        response=await chat_completion([
+            {"role":"system","content":prompt},
+            {"role":"user","content":f"Medicine name: {name}"}
+        ])
+        raw=response.get("choices",[{}])[0].get("message",{}).get("content","")
+        parsed=_parse_ai_json(raw)
+        candidates=parsed.get("generic_candidates",[])
+        if not isinstance(candidates,list):
+            candidates=[]
+        candidates=[str(x).strip() for x in candidates if str(x).strip()][:4]
+        return {"entered_name":name,"generic_candidates":candidates,
+                "confidence":parsed.get("brand_identity_confidence","low"),
+                "notes":parsed.get("notes",""),"verified":False}
+    except Exception as exc:
+        return {"entered_name":name,"generic_candidates":[],"confidence":"low",
+                "notes":f"LLM identity lookup unavailable: {type(exc).__name__}: {str(exc)[:180]}",
+                "verified":False}
+
 def _profiles_from_official_labels(medicine_names, evidence):
     """Build conservative fallback profiles directly from retrieved FDA label fields."""
     profiles=[]
@@ -103,29 +128,45 @@ async def analyze_combination(medicine_names, symptoms="", force_refresh=False):
     if not meds: raise ValueError("Enter at least one medicine.")
     vals, digest, key=normalize_medicines(meds)
     evidence=[]; search_used=False
+    # First use the LLM to expand brand names into candidate generic ingredients.
+    # Candidates are search terms only and are not presented as verified facts.
+    identity_hints=await asyncio.gather(*(_resolve_medicine_with_llm(n) for n in vals))
+    search_terms={}
+    for name,hint in zip(vals,identity_hints):
+        terms=[name]+hint.get("generic_candidates",[])
+        search_terms[name]=list(dict.fromkeys(terms))
+        evidence.append({"medicine":name,"source":"LLM medicine identity search hints",
+                         "data":hint,"verified":False})
 
-    async def get_sources(name):
-        async def safe_call(label, fn):
-            try: return {"medicine":name,"source":label,"data":await fn(name)}
-            except Exception as exc: return {"medicine":name,"source":label,"error":f"{type(exc).__name__}: {str(exc)[:220]}"}
-        return await asyncio.gather(
-            safe_call("openFDA official drug label", openfda_label_search),
-            safe_call("NIH RxNorm active ingredient and drug identity", rxnorm_search),
-        )
+    async def get_sources(name, terms):
+        gathered=[]
+        for term in terms:
+            async def safe_call(label, fn):
+                try:
+                    return {"medicine":name,"search_term":term,"source":label,"data":await fn(term)}
+                except Exception as exc:
+                    return {"medicine":name,"search_term":term,"source":label,
+                            "error":f"{type(exc).__name__}: {str(exc)[:220]}"}
+            gathered.extend(await asyncio.gather(
+                safe_call("openFDA official drug label",openfda_label_search),
+                safe_call("NIH RxNorm active ingredient and drug identity",rxnorm_search),
+                safe_call("PubMed biomedical literature",pubmed_search),
+            ))
+        return gathered
 
-    source_groups=await asyncio.gather(*(get_sources(n) for n in vals))
+    source_groups=await asyncio.gather(*(get_sources(n,search_terms[n]) for n in vals))
     for group in source_groups: evidence.extend(group)
 
-    query=" ".join(["official active ingredients", "common side effects", "serious adverse reactions", "warnings", "drug interaction between", "combined adverse effects when taken together"] + vals)
+    combined_query=" ".join(["drug-drug interaction","combined adverse effects","coadministration safety"]+vals)
     try:
-        web=await search_web(query)
+        web=await search_web(combined_query)
     except Exception as exc:
         web={"status":"error","message":f"{type(exc).__name__}: {str(exc)[:220]}","results":[]}
     search_used=web.get("status")=="ok"
-    evidence.append({"source":"Free web search","query":query,**web})
+    evidence.append({"source":"Free web search","query":combined_query,**web})
 
     system_prompt="""You are MedGuardAI V2, an evidence synthesis assistant. Analyse each medicine separately and the combination.
-Use ONLY facts supported by the supplied evidence. Never invent an ingredient, side effect, indication, interaction, dose, or source.
+Use retrieved official labels, RxNorm and PubMed evidence first. LLM identity search hints are unverified and must never be treated as evidence. Use medical knowledge only to explain retrieved facts; clearly label any general background not confirmed by the supplied sources. Never invent a source, dose, or interaction.
 For EACH medicine return:
 - medicine: exact user-entered name
 - active_ingredients: list of generic active ingredient names and strengths only when supported by official label/RxNorm evidence; otherwise say 'Not confirmed in sources checked'
@@ -134,13 +175,13 @@ For EACH medicine return:
 - serious_side_effects: serious adverse reactions and warning signs
 - precautions: contraindications, interactions, pregnancy/lactation or other warnings only if supported
 - source_urls: URLs of sources supporting the profile
-Then assess the medicines TOGETHER as a pair or combination. Return combined_side_effects (specific adverse effects that may occur or increase when these medicines are used together), interaction_severity (e.g. none identified in checked sources, minor, moderate, major, or unable to determine), interaction_mechanism (only if supported), possible_combination_concerns, evidence_gaps, urgent_care_guidance, and sources (title,publisher,url,what_it_supports). Explicitly distinguish known interaction evidence from theoretical or unverified concerns. If fewer than two medicines are supplied, state that a combination assessment requires at least two medicines. If evidence is insufficient, say so plainly; do not infer that the combination is safe.
+If an entered brand name has a plausible generic candidate, match it against retrieved RxNorm, FDA or PubMed records and explain the match. Do not report the identity as confirmed unless a retrieved source supports it. Then assess the medicines TOGETHER as a pair or combination. Return combined_side_effects (specific adverse effects that may occur or increase when these medicines are used together), interaction_severity (e.g. none identified in checked sources, minor, moderate, major, or unable to determine), interaction_mechanism (only if supported), possible_combination_concerns, evidence_gaps, urgent_care_guidance, and sources (title,publisher,url,what_it_supports). Explicitly distinguish known interaction evidence from theoretical or unverified concerns. If fewer than two medicines are supplied, state that a combination assessment requires at least two medicines. If evidence is insufficient, say so plainly; do not infer that the combination is safe.
 If the supplied sources do not contain label details, clearly say 'Not found in sources checked'. Do not state that a medicine is safe just because no interaction was found.
 Return ONE valid JSON object with keys: summary, medicine_profiles, combined_side_effects, interaction_severity, interaction_mechanism, possible_combination_concerns, evidence_gaps, urgent_care_guidance, sources. No markdown fences."""
     try:
         ai=await chat_completion([
             {"role":"system","content":system_prompt},
-            {"role":"user","content":json.dumps({"medicines":vals,"user_reported_symptoms":symptoms,"retrieved_evidence":evidence},ensure_ascii=False)}
+            {"role":"user","content":json.dumps({"medicines":vals,"identity_search_hints":identity_hints,"user_reported_symptoms":symptoms,"retrieved_evidence":evidence},ensure_ascii=False)}
         ])
         raw=ai.get("choices",[{}])[0].get("message",{}).get("content","")
         findings=_parse_ai_json(raw)
