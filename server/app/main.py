@@ -68,7 +68,7 @@ def poll_analysis_job():
         st.session_state.pop("active_analysis_job", None)
         st.rerun()
 
-st.set_page_config(page_title="MedGuardAI V2", page_icon="💊", layout="wide", initial_sidebar_state="expanded")
+# Page configuration is managed by streamlit_app.py.
 
 st.markdown("""<style>
 .stApp{background:#050505;color:#F4D77A}.block-container{padding-top:1.2rem;max-width:1500px}
