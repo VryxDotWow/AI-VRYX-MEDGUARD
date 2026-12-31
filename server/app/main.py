@@ -263,16 +263,31 @@ if page in ["Dashboard","New Analysis"]:
     if analyze_clicked or refresh_clicked:
         if not names:
             st.warning("Enter or confirm at least one medicine name before analysis.")
-        elif st.session_state.get("active_analysis_job"):
-            st.warning("Research is already running. Wait for completion before starting another analysis.")
         else:
-            st.session_state["active_analysis_sources"]={"uploaded_files":[f.name for f in uploads],"confirmed_medicine_entries":len(names)}
-            st.session_state["active_analysis_job"]=start_analysis_job(names,force_refresh=(force_refresh or refresh_clicked))
             st.session_state.pop("last_result",None)
-    # Mount the 30-second fragment only while a research job is active.
-    # A completed job clears the state and triggers a full rerun, removing the timer.
-    if st.session_state.get("active_analysis_job"):
-        poll_analysis_job()
+            with st.status("Vryx is retrieving medical evidence and analysing the medicine details…", expanded=True) as research_status:
+                st.write("Checking official drug labels and medicine identity sources.")
+                st.write("Preparing active ingredients, side effects, warnings and precautions.")
+                try:
+                    analysis_result=run_agent_safely(
+                        analyze_combination(names,force_refresh=(force_refresh or refresh_clicked))
+                    )
+                    analysis_result["input_sources"]={
+                        "uploaded_files":[f.name for f in uploads],
+                        "confirmed_medicine_entries":len(names),
+                    }
+                    st.session_state["last_result"]=analysis_result
+                    research_status.update(label="Medicine research completed",state="complete",expanded=False)
+                except Exception as exc:
+                    st.session_state["last_result"]={
+                        "status":"error",
+                        "message":f"{type(exc).__name__}: {str(exc)[:500]}",
+                        "medicines":names,
+                        "findings":{},
+                        "evidence":[],
+                    }
+                    research_status.update(label="Medicine research failed",state="error",expanded=True)
+            st.rerun()
     result=st.session_state.get("last_result")
     if result:
         st.markdown("## Vryx Analysis Result")
