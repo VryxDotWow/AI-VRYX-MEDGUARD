@@ -3,8 +3,8 @@ import asyncio, json, threading, hashlib, time
 from pathlib import Path
 import streamlit as st
 from PIL import Image, ImageOps
-from app.settings import engine
-from app.routes.medicine import analyze_combination, init_database
+from app.settings import settings
+from app.routes.medicine import analyze_combination
 
 ROOT=Path(__file__).resolve().parent
 LOGO=ROOT/"medguard_logo.png"
@@ -97,14 +97,7 @@ with st.sidebar:
     st.markdown("---")
     st.caption("Vryx • Your medical AI companion")
 
-# Best-effort database initialization; dashboard remains viewable if PostgreSQL is not configured.
-db_ready=False; db_message="PostgreSQL is not connected. Configure DATABASE_URL in server/.env."
-try:
-    if engine is not None:
-        init_database()
-        with engine.connect() as conn: conn.exec_driver_sql("SELECT 1")
-        db_ready=True; db_message="PostgreSQL connected"
-except Exception as exc: db_message=f"PostgreSQL unavailable: {str(exc)[:180]}"
+# Inquiry-only mode: no database connection, cache, or persistent analysis history.
 
 if page in ["Dashboard","New Analysis"]:
     col_logo,col_title,col_status=st.columns([1,5,1])
@@ -119,7 +112,7 @@ if page in ["Dashboard","New Analysis"]:
     <div style='font-size:76px'>🤖</div><div style='flex:1;min-width:260px'><div style='font-size:38px;font-weight:900;color:#F5D76E'>Vryx</div>
     <div style='font-size:20px;color:#fff'>MedGuardAI Assistant</div><p style='color:#D9C98F'>Hello! I’m Vryx. Add or upload medicines and I’ll research medicine information, side effects, warnings and supported interactions with source references.</p></div>
     <div style='font-size:62px;color:#00C8C8'>🛡️</div></div></div>""",unsafe_allow_html=True)
-    cards=[("💊","Multi-Medicine Analysis","Review several medicines together"),("🔗","Interaction Check","Look for possible drug interactions"),("❤️","Side Effect Monitor","Separate documented effects from user reports"),("🗄️","Medical Knowledge DB","Reuse previously stored combinations"),("🔬","Medical Research","Retrieve additional evidence when needed"),("📋","Analysis History","Review earlier assessments")]
+    cards=[("💊","Multi-Medicine Analysis","Review several medicines together"),("🔗","Interaction Check","Look for possible drug interactions"),("❤️","Side Effect Monitor","Separate documented effects from user reports"),("🔎","Medical Evidence","Review public medical evidence sources"),("🔬","Medical Research","Retrieve additional evidence when needed"),("📚","Source References","Review evidence links for each inquiry")]
     cols=st.columns(3)
     for i,(ico,title,desc) in enumerate(cards):
         with cols[i%3]: st.markdown(f"<div class='med-card'><div class='ico'>{ico}</div><h3>{title}</h3><p>{desc}</p></div>",unsafe_allow_html=True)
@@ -216,7 +209,7 @@ if page in ["Dashboard","New Analysis"]:
             extra=st.text_area("Additional medicine names (one per line)",key="extra_medicine_entries",height=90)
             medicine_entries.extend([x.strip() for x in extra.splitlines() if x.strip()])
     names=list(dict.fromkeys(medicine_entries))
-    force_refresh=st.checkbox("Force Fresh Research",value=False,help="Bypass saved PostgreSQL evidence and retrieve fresh medical sources.")
+    force_refresh=st.checkbox("Force Fresh Research",value=False,help="Retrieve current medical evidence for this inquiry. No prior inquiry is stored.")
     st.markdown("<span title='Vryx automatically checks research progress every 30 seconds while web research and analysis are running. Checking stops when results are complete.' style='color:#B7A675;cursor:help;font-size:18px'>ⓘ</span>",unsafe_allow_html=True)
     # Keep the primary action wide and the refresh control compact beside it.
     action_col, refresh_col=st.columns([7,1.15],vertical_alignment="center")
@@ -248,8 +241,7 @@ if page in ["Dashboard","New Analysis"]:
     result=st.session_state.get("last_result")
     if result:
         st.markdown("## Vryx Analysis Result")
-        if result.get("status")=="database_match": st.success("Existing evidence retrieved from PostgreSQL. Use Force Fresh Research or REFRESH to request updated sources.")
-        elif result.get("status")=="new_analysis": st.info("New medicine research and evidence synthesis completed.")
+        if result.get("status")=="new_analysis": st.info("New medicine research and evidence synthesis completed.")
         else: st.error(result.get("message","Analysis unavailable"))
         st.write("**Medicines reviewed:**",", ".join(result.get("medicines",[])))
         findings=result.get("findings",{})
@@ -301,10 +293,6 @@ if page in ["Dashboard","New Analysis"]:
         if result.get("agent_trace"):
             with st.expander("Vryx agent activity and decisions"):
                 st.json(result["agent_trace"])
-        if result.get("database_error"):
-            st.caption("Database note: " + result["database_error"])
-        if result.get("database_save_error"):
-            st.caption("Database save note: " + result["database_save_error"])
         st.write("**Evidence retrieval log:**")
         for ev in result.get("evidence",[]):
             label=ev.get("medicine") or ", ".join(ev.get("medicines", [])) or ev.get("agent", "Evidence tools")
@@ -312,13 +300,13 @@ if page in ["Dashboard","New Analysis"]:
                 st.json(ev)
         st.warning("This tool is informational, not a diagnosis or a validated interaction checker. Do not start, stop or change prescribed medicines based on this output. Seek urgent care for severe or rapidly worsening symptoms.")
     with st.expander("System connectivity"):
-        st.write(db_message)
-        st.write("FastRouter:","Configured" if __import__('app.settings',fromlist=['settings']).settings.fastrouter_api_key and __import__('app.settings',fromlist=['settings']).settings.fastrouter_model else "Not configured")
+        st.write("Storage: No database or persistent inquiry history is used.")
+        st.write("FastRouter:","Configured" if settings.fastrouter_api_key and settings.fastrouter_model else "Not configured")
         st.write("Free Web Search: DDGS adapter configured; actual availability depends on internet/provider access.")
 else:
     st.title(page)
     st.info("This section is part of the approved dashboard navigation. Its detailed management workflow will be implemented in the next development pass.")
-    if page=="Settings": st.write(db_message)
+    if page=="Settings": st.write("No database is configured or required. Each inquiry is processed without saving its results.")
     if page=="Help": st.write("MedGuardAI provides informational medicine evidence support only. It does not replace a pharmacist or clinician.")
 
-st.markdown("<hr style='border-color:#80631E'><div style='text-align:center;color:#B7A675;font-size:12px'>MEDGUARDAI V2 • DATABASE FIRST • WEB SEARCH WHEN NEEDED • VRYX ASSISTANT</div>",unsafe_allow_html=True)
+st.markdown("<hr style='border-color:#80631E'><div style='text-align:center;color:#B7A675;font-size:12px'>MEDGUARDAI V2 • INQUIRY ONLY • PUBLIC MEDICAL SOURCES • VRYX ASSISTANT</div>",unsafe_allow_html=True)
