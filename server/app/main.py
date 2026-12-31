@@ -225,13 +225,11 @@ if page in ["Dashboard","New Analysis"]:
         with add_col:
             if st.button("＋ Add medicine", key="add_medicine_entry", use_container_width=True, disabled=entry_count >= 10):
                 st.session_state["medicine_entry_count"] = min(10, entry_count + 1)
-                st.rerun()
+                entry_count = st.session_state["medicine_entry_count"]
         with remove_col:
             if st.button("− Remove last", key="remove_medicine_entry", use_container_width=True, disabled=entry_count <= 1):
-                last_key = f"medicine_entry_{entry_count - 1}"
-                st.session_state.pop(last_key, None)
                 st.session_state["medicine_entry_count"] = max(1, entry_count - 1)
-                st.rerun()
+                entry_count = st.session_state["medicine_entry_count"]
         medicine_entries=[]
         for i in range(st.session_state["medicine_entry_count"]):
             val=st.text_input(
