@@ -30,6 +30,40 @@ def _parse_ai_json(content):
                 pass
     return {"summary": text or "The AI provider returned an empty response.", "evidence_gaps":["The AI response was not valid structured JSON. Review the source evidence below."]}
 
+def _as_text(value):
+    if value is None:
+        return ""
+    if isinstance(value, list):
+        return "\\n".join(str(x) for x in value if x)
+    return str(value)
+
+def _profiles_from_official_labels(medicine_names, evidence):
+    """Build conservative fallback profiles directly from retrieved FDA label fields."""
+    profiles=[]
+    for name in medicine_names:
+        label_data=[]
+        for item in evidence:
+            if item.get("medicine")==name and item.get("source")=="openFDA official drug label":
+                payload=item.get("data") or {}
+                label_data.extend(payload.get("results",[]) if isinstance(payload,dict) else [])
+        fields={
+            "active_ingredients":("active_ingredient", "Active ingredient not found in the official labels checked."),
+            "uses":("indications_and_usage", "Approved uses not found in the official labels checked."),
+            "common_side_effects":("adverse_reactions", "Common side effects not found in the official labels checked."),
+            "serious_side_effects":("warnings_and_cautions", "Serious side-effect warnings not found in the official labels checked."),
+            "precautions":("contraindications", "Contraindications not found in the official labels checked."),
+        }
+        profile={"medicine":name,"source_urls":["https://open.fda.gov/apis/drug/label/"]}
+        for out_key,(field,missing) in fields.items():
+            chunks=[]
+            for label in label_data:
+                value=_as_text(label.get(field))
+                if value and value not in chunks:
+                    chunks.append(value)
+            profile[out_key]="\\n\\n".join(chunks[:3]) if chunks else missing
+        profiles.append(profile)
+    return profiles
+
 def extract_text_from_uploads(uploaded_files):
     """Extract readable text from uploaded PDFs/images for user review."""
     combined=[]; notes=[]
@@ -112,11 +146,26 @@ Return ONE valid JSON object with keys: summary, medicine_profiles, possible_com
         findings=_parse_ai_json(raw)
         if not findings.get("medicine_profiles"):
             findings.setdefault("evidence_gaps",[])
-            findings["evidence_gaps"].append("The AI did not return individual medicine profiles. Check the retrieved source evidence.")
+            findings["evidence_gaps"].append("The AI did not return individual medicine profiles. Official label fields are displayed where available.")
     except FastRouterNotConfigured as exc:
-        findings={"status":"ai_not_configured","message":str(exc),"summary":"Evidence was retrieved where available, but AI synthesis was not performed. Configure the free-tier FastRouter/Groq connection to receive side-effect and ingredient summaries.","medicine_profiles":[]}
+        findings={"status":"ai_not_configured","message":str(exc),"summary":"AI synthesis is unavailable because the free-tier AI connection is not configured. The official label information below is shown directly from retrieved sources.","medicine_profiles":[]}
     except Exception as exc:
-        findings={"status":"ai_unavailable","message":str(exc)[:300],"summary":"AI synthesis could not be completed. Retrieved official source material is shown below.","medicine_profiles":[]}
+        findings={"status":"ai_unavailable","message":str(exc)[:300],"summary":"AI synthesis could not be completed. The official label information below is shown directly from retrieved sources.","medicine_profiles":[]}
+    source_profiles=_profiles_from_official_labels(vals,evidence)
+    ai_profiles=findings.get("medicine_profiles",[])
+    if not isinstance(ai_profiles,list):
+        ai_profiles=[]
+    merged=[]
+    for source_profile in source_profiles:
+        ai_profile=next((p for p in ai_profiles if isinstance(p,dict) and str(p.get("medicine","")).lower()==source_profile["medicine"].lower()),{})
+        merged_profile=dict(source_profile)
+        for field in ("active_ingredients","uses","common_side_effects","serious_side_effects","precautions","source_urls"):
+            value=ai_profile.get(field) if isinstance(ai_profile,dict) else None
+            missing_text=isinstance(value,str) and ("not found in sources checked" in value.lower() or "not confirmed in sources checked" in value.lower())
+            if value and not missing_text:
+                merged_profile[field]=value
+        merged.append(merged_profile)
+    findings["medicine_profiles"]=merged
     return {"status":"new_analysis","database_used":False,"web_search_used":search_used,"medicines":vals,"findings":findings,"evidence":evidence,
             "evidence_status":"needs_clinical_review",
             "note":"This is informational, not a diagnosis or a clinically validated interaction checker. Confirm medicine ingredients and advice with a pharmacist or clinician."}
