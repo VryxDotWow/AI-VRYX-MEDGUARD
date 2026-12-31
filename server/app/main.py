@@ -71,16 +71,16 @@ def poll_analysis_job():
 # Page configuration is managed by streamlit_app.py.
 
 st.markdown("""<style>
-.stApp{background:#050505;color:#F4D77A}.block-container{padding-top:.45rem;padding-bottom:.55rem;max-width:1500px}
+.stApp{background:#050505;color:#F4D77A}.block-container{padding-top:.25rem;padding-bottom:.3rem;max-width:1500px}
 section[data-testid=stSidebar]{background:#080808;border-right:1px solid #A88732}
 section[data-testid=stSidebar] *{color:#E9C65C!important}
 h1,h2,h3,p,label{color:#E9C65C}
 div[data-testid=stMetric],div[data-testid=stFileUploader],div[data-testid=stTextArea],div[data-testid=stTextInput]{background:#121212;border:1px solid #80631E;border-radius:14px;padding:10px}
 .stButton>button{background:linear-gradient(135deg,#F7D56B,#B8860B);color:#080808;border:1px solid #F7D56B;border-radius:12px;font-weight:800;min-height:46px}
 .stButton>button:hover{background:#FFE69A;color:#000;border-color:#FFE69A}
-.med-card{background:linear-gradient(145deg,#151515,#090909);border:1px solid #80631E;border-radius:14px;padding:11px 13px;min-height:96px;box-shadow:0 0 10px #8b6a2010}
-.med-card .ico{font-size:23px;line-height:1}.med-card h3{margin:5px 0;color:#F5D76E;font-size:16px}.med-card p{margin:3px 0 0;color:#C7B77F;font-size:12px;line-height:1.3}
-.hero{background:radial-gradient(circle at 80% 20%,#073b4244,transparent 35%),linear-gradient(120deg,#111,#030303);border:1px solid #A88732;border-radius:16px;padding:13px 16px;margin-bottom:10px}
+.med-card{background:linear-gradient(145deg,#151515,#090909);border:1px solid #80631E;border-radius:10px;padding:7px 9px;min-height:0;height:auto;box-shadow:0 0 8px #8b6a2010}
+.med-card .ico{font-size:18px;line-height:1}.med-card h3{margin:3px 0;color:#F5D76E;font-size:14px;line-height:1.2}.med-card p{margin:2px 0 0;color:#C7B77F;font-size:11px;line-height:1.2}
+.hero{background:radial-gradient(circle at 80% 20%,#073b4244,transparent 35%),linear-gradient(120deg,#111,#030303);border:1px solid #A88732;border-radius:12px;padding:8px 11px;margin-bottom:7px}
 .vryx{font-size:68px;line-height:1}.muted{color:#B7A675;font-size:13px}.stAlert{border-radius:12px}
 /* Uniform, clickable thumbnails. Clicking an image opens the inline Y/N delete choice. */
 div[class*="st-key-thumb_"]{position:relative;border:1px solid #80631E;border-radius:10px;overflow:hidden;background:#101010;padding:4px;margin-bottom:8px}
@@ -109,9 +109,9 @@ if page in ["Dashboard","New Analysis"]:
         st.caption("MEDICINE SAFETY INTELLIGENCE • VERSION 2")
     with col_status: st.success("Wi-Fi / ONLINE" if True else "OFFLINE")
     st.markdown("""<div class='hero'><div style='display:flex;gap:22px;align-items:center;flex-wrap:wrap'>
-    <div style='font-size:76px'>🤖</div><div style='flex:1;min-width:260px'><div style='font-size:38px;font-weight:900;color:#F5D76E'>Vryx</div>
-    <div style='font-size:20px;color:#fff'>MedGuardAI Assistant</div><p style='color:#D9C98F'>Hello! I’m Vryx. Add or upload medicines and I’ll research medicine information, side effects, warnings and supported interactions with source references.</p></div>
-    <div style='font-size:62px;color:#00C8C8'>🛡️</div></div></div>""",unsafe_allow_html=True)
+    <div style='font-size:48px'>🤖</div><div style='flex:1;min-width:260px'><div style='font-size:30px;font-weight:900;color:#F5D76E'>Vryx</div>
+    <div style='font-size:16px;color:#fff'>MedGuardAI Assistant</div><p style='color:#D9C98F'>Hello! I’m Vryx. Add or upload medicines and I’ll research medicine information, side effects, warnings and supported interactions with source references.</p></div>
+    <div style='font-size:44px;color:#00C8C8'>🛡️</div></div></div>""",unsafe_allow_html=True)
     cards=[("💊","Multi-Medicine Analysis","Review several medicines together"),("🔗","Interaction Check","Look for possible drug interactions"),("❤️","Side Effect Monitor","Separate documented effects from user reports"),("🔎","Medical Evidence","Review public medical evidence sources"),("🔬","Medical Research","Retrieve additional evidence when needed"),("📚","Source References","Review evidence links for each inquiry")]
     cols=st.columns(3,gap="small")
     for i,(ico,title,desc) in enumerate(cards):
