@@ -32,11 +32,6 @@ for key in (
 try:
     importlib.import_module("app.main")
 except Exception as exc:
-    st.set_page_config(
-        page_title="MedGuardAI V2 — Startup diagnostic",
-        page_icon="💊",
-        layout="wide",
-    )
     st.error("MedGuardAI V2 could not load its dashboard.")
     st.markdown("**Startup failure details**")
     st.code("".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
