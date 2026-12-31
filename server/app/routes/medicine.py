@@ -116,7 +116,7 @@ async def analyze_combination(medicine_names, symptoms="", force_refresh=False):
     source_groups=await asyncio.gather(*(get_sources(n) for n in vals))
     for group in source_groups: evidence.extend(group)
 
-    query=" ".join(["official active ingredients", "common side effects", "serious adverse reactions", "warnings", "drug interaction"] + vals)
+    query=" ".join(["official active ingredients", "common side effects", "serious adverse reactions", "warnings", "drug interaction between", "combined adverse effects when taken together"] + vals)
     try:
         web=await search_web(query)
     except Exception as exc:
@@ -134,9 +134,9 @@ For EACH medicine return:
 - serious_side_effects: serious adverse reactions and warning signs
 - precautions: contraindications, interactions, pregnancy/lactation or other warnings only if supported
 - source_urls: URLs of sources supporting the profile
-Then return possible_combination_concerns, evidence_gaps, urgent_care_guidance, and sources (title,publisher,url,what_it_supports).
+Then assess the medicines TOGETHER as a pair or combination. Return combined_side_effects (specific adverse effects that may occur or increase when these medicines are used together), interaction_severity (e.g. none identified in checked sources, minor, moderate, major, or unable to determine), interaction_mechanism (only if supported), possible_combination_concerns, evidence_gaps, urgent_care_guidance, and sources (title,publisher,url,what_it_supports). Explicitly distinguish known interaction evidence from theoretical or unverified concerns. If fewer than two medicines are supplied, state that a combination assessment requires at least two medicines. If evidence is insufficient, say so plainly; do not infer that the combination is safe.
 If the supplied sources do not contain label details, clearly say 'Not found in sources checked'. Do not state that a medicine is safe just because no interaction was found.
-Return ONE valid JSON object with keys: summary, medicine_profiles, possible_combination_concerns, evidence_gaps, urgent_care_guidance, sources. No markdown fences."""
+Return ONE valid JSON object with keys: summary, medicine_profiles, combined_side_effects, interaction_severity, interaction_mechanism, possible_combination_concerns, evidence_gaps, urgent_care_guidance, sources. No markdown fences."""
     try:
         ai=await chat_completion([
             {"role":"system","content":system_prompt},
