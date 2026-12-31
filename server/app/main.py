@@ -260,7 +260,8 @@ if page in ["Dashboard","New Analysis"]:
                             ("Common side effects", "common_side_effects"),
                             ("Serious side effects / warnings", "serious_side_effects"),
                             ("Precautions and contraindications", "precautions"),
-                        ]:                            value=profile.get(key)
+                        ]:
+                            value=profile.get(key)
                             if value:
                                 st.markdown(f"**{heading}**")
                                 st.write(value)
