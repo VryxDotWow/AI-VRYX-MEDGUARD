@@ -287,7 +287,8 @@ if page in ["Dashboard","New Analysis"]:
                         "evidence":[],
                     }
                     research_status.update(label="Medicine research failed",state="error",expanded=True)
-            st.rerun()
+            # Keep the result in the current Streamlit run. A forced full rerun here
+            # can clear transient upload/widget state and leave the page looking blank.
     result=st.session_state.get("last_result")
     if result:
         st.markdown("## Vryx Analysis Result")
@@ -362,6 +363,9 @@ if page in ["Dashboard","New Analysis"]:
                 st.json(result["agent_trace"])
         st.write("**Evidence retrieval log:**")
         for ev in result.get("evidence",[]):
+            if not isinstance(ev, dict):
+                st.write(str(ev))
+                continue
             label=ev.get("medicine") or ", ".join(ev.get("medicines", [])) or ev.get("agent", "Evidence tools")
             with st.expander(f"{ev.get('agent', 'Evidence agent')} — {label}"):
                 st.json(ev)
