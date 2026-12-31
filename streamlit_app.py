@@ -13,7 +13,6 @@ sys.path.insert(0, str(SERVER_DIR))
 
 # Map Streamlit Cloud Secrets into the environment before app.settings loads.
 for key in (
-    "DATABASE_URL",
     "FASTROUTER_API_KEY",
     "FASTROUTER_BASE_URL",
     "FASTROUTER_MODEL",
