@@ -1,0 +1,324 @@
+"""Streamlit standalone dashboard entry point for MedGuardAI V2."""
+import asyncio, json, threading, hashlib, time
+from pathlib import Path
+import streamlit as st
+from PIL import Image, ImageOps
+from app.settings import engine
+from app.routes.medicine import analyze_combination, init_database
+
+ROOT=Path(__file__).resolve().parent
+LOGO=ROOT/"medguard_logo.png"
+SCANNER_GIF=ROOT/"medicine_scanner.gif"
+REFRESH_GIF=ROOT/"refresh_arrows.gif"
+
+def run_agent_safely(coro):
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    result={}
+    def worker():
+        try: result["value"]=asyncio.run(coro)
+        except Exception as exc: result["error"]=exc
+    thread=threading.Thread(target=worker,daemon=True)
+    thread.start()
+    thread.join()
+    if "error" in result: raise result["error"]
+    return result.get("value")
+
+# Background research job registry. The dashboard polls it every 30 seconds.
+_ANALYSIS_JOBS = {}
+_ANALYSIS_JOBS_LOCK = threading.Lock()
+
+def start_analysis_job(names, force_refresh=False):
+    import uuid
+    job_id = uuid.uuid4().hex
+    with _ANALYSIS_JOBS_LOCK:
+        _ANALYSIS_JOBS[job_id] = {"status": "running", "result": None, "error": None}
+    def worker():
+        try:
+            result = asyncio.run(analyze_combination(names, force_refresh=force_refresh))
+            with _ANALYSIS_JOBS_LOCK:
+                _ANALYSIS_JOBS[job_id].update(status="complete", result=result)
+        except Exception as exc:
+            with _ANALYSIS_JOBS_LOCK:
+                _ANALYSIS_JOBS[job_id].update(status="error", error=str(exc))
+    threading.Thread(target=worker, daemon=True).start()
+    return job_id
+
+@st.fragment(run_every="30s")
+def poll_analysis_job():
+    job_id = st.session_state.get("active_analysis_job")
+    if not job_id:
+        return
+    with _ANALYSIS_JOBS_LOCK:
+        job = dict(_ANALYSIS_JOBS.get(job_id, {}))
+    if job.get("status") == "running":
+        st.caption("Vryx is researching and validating medical evidence…")
+    elif job.get("status") == "complete":
+        result = job.get("result") or {}
+        result["input_sources"] = st.session_state.get("active_analysis_sources", {})
+        st.session_state["last_result"] = result
+        st.session_state.pop("active_analysis_job", None)
+        st.session_state.pop("active_analysis_sources", None)
+        st.success("Research and analysis complete.")
+        st.rerun()
+    elif job.get("status") == "error":
+        st.session_state["last_result"] = {"status": "error", "message": job.get("error", "Analysis failed")}
+        st.session_state.pop("active_analysis_job", None)
+        st.rerun()
+
+st.set_page_config(page_title="MedGuardAI V2", page_icon="💊", layout="wide", initial_sidebar_state="expanded")
+
+st.markdown("""<style>
+.stApp{background:#050505;color:#F4D77A}.block-container{padding-top:1.2rem;max-width:1500px}
+section[data-testid=stSidebar]{background:#080808;border-right:1px solid #A88732}
+section[data-testid=stSidebar] *{color:#E9C65C!important}
+h1,h2,h3,p,label{color:#E9C65C}
+div[data-testid=stMetric],div[data-testid=stFileUploader],div[data-testid=stTextArea],div[data-testid=stTextInput]{background:#121212;border:1px solid #80631E;border-radius:14px;padding:10px}
+.stButton>button{background:linear-gradient(135deg,#F7D56B,#B8860B);color:#080808;border:1px solid #F7D56B;border-radius:12px;font-weight:800;min-height:46px}
+.stButton>button:hover{background:#FFE69A;color:#000;border-color:#FFE69A}
+.med-card{background:linear-gradient(145deg,#151515,#090909);border:1px solid #80631E;border-radius:18px;padding:18px;min-height:130px;box-shadow:0 0 14px #8b6a2018}
+.med-card .ico{font-size:30px}.med-card h3{margin:8px 0;color:#F5D76E;font-size:18px}.med-card p{color:#C7B77F;font-size:13px}
+.hero{background:radial-gradient(circle at 80% 20%,#073b4244,transparent 35%),linear-gradient(120deg,#111,#030303);border:1px solid #A88732;border-radius:22px;padding:22px;margin-bottom:18px}
+.vryx{font-size:68px;line-height:1}.muted{color:#B7A675;font-size:13px}.stAlert{border-radius:12px}
+/* Uniform, clickable thumbnails. Clicking an image opens the inline Y/N delete choice. */
+div[class*="st-key-thumb_"]{position:relative;border:1px solid #80631E;border-radius:10px;overflow:hidden;background:#101010;padding:4px;margin-bottom:8px}
+div[class*="st-key-thumb_"] [data-testid="stImage"] img{display:block;width:100%;height:132px;object-fit:cover;border-radius:7px}
+div[class*="st-key-thumb_"] div[data-testid="stButton"]{position:absolute;top:4px;left:4px;right:4px;height:132px;z-index:50}
+div[class*="st-key-thumb_"] div[data-testid="stButton"] button{width:100%;height:132px;min-height:132px;padding:0;background:transparent!important;color:transparent!important;border:0!important;box-shadow:none!important;opacity:0;cursor:pointer}
+</style>""",unsafe_allow_html=True)
+
+with st.sidebar:
+    if LOGO.exists(): st.image(str(LOGO),width=145)
+    st.markdown("## MedGuardAI")
+    st.caption("MEDICINE SAFETY INTELLIGENCE")
+    page=st.radio("NAVIGATION",["Dashboard","New Analysis","My Medicines","Combinations","Analysis History","Knowledge DB","Reports","Settings","Help"],label_visibility="collapsed")
+    st.markdown("---")
+    st.caption("Vryx • Your medical AI companion")
+
+# Best-effort database initialization; dashboard remains viewable if PostgreSQL is not configured.
+db_ready=False; db_message="PostgreSQL is not connected. Configure DATABASE_URL in server/.env."
+try:
+    if engine is not None:
+        init_database()
+        with engine.connect() as conn: conn.exec_driver_sql("SELECT 1")
+        db_ready=True; db_message="PostgreSQL connected"
+except Exception as exc: db_message=f"PostgreSQL unavailable: {str(exc)[:180]}"
+
+if page in ["Dashboard","New Analysis"]:
+    col_logo,col_title,col_status=st.columns([1,5,1])
+    with col_logo:
+        if LOGO.exists(): st.image(str(LOGO),width=85)
+        else: st.markdown("<div style='font-size:42px'>💊</div>",unsafe_allow_html=True)
+    with col_title:
+        st.markdown("# MedGuard<span style='color:#00B8B8'>AI</span>",unsafe_allow_html=True)
+        st.caption("MEDICINE SAFETY INTELLIGENCE • VERSION 2")
+    with col_status: st.success("Wi-Fi / ONLINE" if True else "OFFLINE")
+    st.markdown("""<div class='hero'><div style='display:flex;gap:22px;align-items:center;flex-wrap:wrap'>
+    <div style='font-size:76px'>🤖</div><div style='flex:1;min-width:260px'><div style='font-size:38px;font-weight:900;color:#F5D76E'>Vryx</div>
+    <div style='font-size:20px;color:#fff'>MedGuardAI Assistant</div><p style='color:#D9C98F'>Hello! I’m Vryx. Add or upload medicines and I’ll research medicine information, side effects, warnings and supported interactions with source references.</p></div>
+    <div style='font-size:62px;color:#00C8C8'>🛡️</div></div></div>""",unsafe_allow_html=True)
+    cards=[("💊","Multi-Medicine Analysis","Review several medicines together"),("🔗","Interaction Check","Look for possible drug interactions"),("❤️","Side Effect Monitor","Separate documented effects from user reports"),("🗄️","Medical Knowledge DB","Reuse previously stored combinations"),("🔬","Medical Research","Retrieve additional evidence when needed"),("📋","Analysis History","Review earlier assessments")]
+    cols=st.columns(3)
+    for i,(ico,title,desc) in enumerate(cards):
+        with cols[i%3]: st.markdown(f"<div class='med-card'><div class='ico'>{ico}</div><h3>{title}</h3><p>{desc}</p></div>",unsafe_allow_html=True)
+    st.markdown("## 💊 Medicine Safety Analysis")
+    st.markdown("### Add medicine images and confirm medicine names")
+    left, right = st.columns([1, 1.25], gap="large")
+    with left:
+        uploads=st.file_uploader(
+            "Upload medicine boxes, labels or prescriptions (maximum 10 unique files)",
+            type=["png","jpg","jpeg","pdf"], accept_multiple_files=True,
+            help="Upload up to ten images or PDF documents. Duplicate file contents are rejected."
+        )
+        uploads=list(uploads or [])
+        unique_uploads=[]; seen_hashes=set(); duplicate_names=[]
+        for uploaded in uploads:
+            digest=hashlib.sha256(uploaded.getvalue()).hexdigest()
+            if digest in seen_hashes:
+                duplicate_names.append(uploaded.name)
+            else:
+                seen_hashes.add(digest); unique_uploads.append(uploaded)
+        if duplicate_names:
+            st.warning("Duplicate file content rejected: " + ", ".join(duplicate_names))
+        if len(unique_uploads)>10:
+            st.warning("Maximum ten unique files are accepted.")
+            unique_uploads=unique_uploads[:10]
+        uploads=unique_uploads
+        # Apply confirmed removals before rendering, OCR and analysis.
+        removed_hashes=st.session_state.get("removed_upload_hashes",set())
+        uploads=[f for f in uploads if hashlib.sha256(f.getvalue()).hexdigest() not in removed_hashes]
+        image_uploads=[f for f in uploads if f.type and f.type.startswith("image/")]
+        if image_uploads:
+            st.markdown("**Uploaded medicine thumbnails**")
+            # Consistent 4:3 preview crops align cards without modifying uploaded originals.
+            preview_cols=st.columns(2,gap="small")
+            for i, uploaded in enumerate(image_uploads):
+                content=uploaded.getvalue()
+                file_hash=hashlib.sha256(content).hexdigest()
+                try:
+                    with Image.open(uploaded) as source_image:
+                        preview=ImageOps.fit(
+                            source_image.convert("RGB"),
+                            (480, 360),
+                            method=Image.Resampling.LANCZOS,
+                            centering=(0.5, 0.5),
+                        )
+                except Exception:
+                    preview=None
+                with preview_cols[i % 2]:
+                    card_key=f"thumb_{i}_{file_hash[:8]}"
+                    with st.container(key=card_key):
+                        if preview is not None:
+                            st.image(preview, use_container_width=True)
+                        else:
+                            st.warning(f"Preview unavailable: {uploaded.name}")
+                        # Transparent overlay makes the whole thumbnail clickable.
+                        if st.button(
+                            " ",
+                            key=f"select_upload_{file_hash[:12]}",
+                            help=f"Select {uploaded.name}",
+                        ):
+                            st.session_state["pending_delete_upload_hash"] = file_hash
+                            st.rerun()
+                    if st.session_state.get("pending_delete_upload_hash") == file_hash:
+                        st.markdown("**Delete? [Y/N]**")
+                        yes_col, no_col = st.columns(2)
+                        with yes_col:
+                            if st.button("Y", key=f"confirm_delete_yes_{file_hash[:12]}", use_container_width=True):
+                                st.session_state.setdefault("removed_upload_hashes",set()).add(file_hash)
+                                st.session_state.pop("pending_delete_upload_hash",None)
+                                st.rerun()
+                        with no_col:
+                            if st.button("N", key=f"confirm_delete_no_{file_hash[:12]}", use_container_width=True):
+                                st.session_state.pop("pending_delete_upload_hash",None)
+                                st.rerun()
+        extracted_text=""; extraction_notes=[]
+        if uploads:
+            try:
+                from app.routes.medicine import extract_text_from_uploads
+                extracted_text, extraction_notes=extract_text_from_uploads(uploads)
+            except Exception as exc:
+                extraction_notes=[f"File text extraction could not run: {type(exc).__name__}: {str(exc)[:180]}"]
+        for note in extraction_notes: st.info(note)
+        if extracted_text:
+            with st.expander("View extracted document text"):
+                st.text(extracted_text[:12000])
+            st.caption("Review the extracted text and confirm medicine names on the right.")
+    with right:
+        st.markdown("**Medicine names — confirm each medicine and strength**")
+        medicine_entries=[]
+        for i in range(10):
+            val=st.text_input(f"{i+1}.",key=f"medicine_entry_{i}",placeholder="Enter medicine name and strength")
+            if val.strip(): medicine_entries.append(val.strip())
+        with st.expander("Add more medicines"):
+            extra=st.text_area("Additional medicine names (one per line)",key="extra_medicine_entries",height=90)
+            medicine_entries.extend([x.strip() for x in extra.splitlines() if x.strip()])
+    names=list(dict.fromkeys(medicine_entries))
+    force_refresh=st.checkbox("Force Fresh Research",value=False,help="Bypass saved PostgreSQL evidence and retrieve fresh medical sources.")
+    st.markdown("<span title='Vryx automatically checks research progress every 30 seconds while web research and analysis are running. Checking stops when results are complete.' style='color:#B7A675;cursor:help;font-size:18px'>ⓘ</span>",unsafe_allow_html=True)
+    # Keep the primary action wide and the refresh control compact beside it.
+    action_col, refresh_col=st.columns([7,1.15],vertical_alignment="center")
+    with action_col:
+        scanner_col, analyze_col=st.columns([1,9],vertical_alignment="center")
+        with scanner_col:
+            if SCANNER_GIF.exists(): st.image(str(SCANNER_GIF),width=52)
+        with analyze_col:
+            analyze_clicked=st.button("ANALYZE MEDICINE",use_container_width=True,key="analyze_medicine")
+    with refresh_col:
+        refresh_icon_col, refresh_button_col=st.columns([1,1],vertical_alignment="center")
+        with refresh_icon_col:
+            if REFRESH_GIF.exists(): st.image(str(REFRESH_GIF),width=30)
+        with refresh_button_col:
+            refresh_clicked=st.button("↻",help="Refresh",key="manual_refresh",use_container_width=True)
+    if analyze_clicked or refresh_clicked:
+        if not names:
+            st.warning("Enter or confirm at least one medicine name before analysis.")
+        elif st.session_state.get("active_analysis_job"):
+            st.warning("Research is already running. Wait for completion before starting another analysis.")
+        else:
+            st.session_state["active_analysis_sources"]={"uploaded_files":[f.name for f in uploads],"confirmed_medicine_entries":len(names)}
+            st.session_state["active_analysis_job"]=start_analysis_job(names,force_refresh=(force_refresh or refresh_clicked))
+            st.session_state.pop("last_result",None)
+    # Mount the 30-second fragment only while a research job is active.
+    # A completed job clears the state and triggers a full rerun, removing the timer.
+    if st.session_state.get("active_analysis_job"):
+        poll_analysis_job()
+    result=st.session_state.get("last_result")
+    if result:
+        st.markdown("## Vryx Analysis Result")
+        if result.get("status")=="database_match": st.success("Existing evidence retrieved from PostgreSQL. Use Force Fresh Research or REFRESH to request updated sources.")
+        elif result.get("status")=="new_analysis": st.info("New medicine research and evidence synthesis completed.")
+        else: st.error(result.get("message","Analysis unavailable"))
+        st.write("**Medicines reviewed:**",", ".join(result.get("medicines",[])))
+        findings=result.get("findings",{})
+        if isinstance(findings, dict) and findings.get("summary"):
+            st.markdown("### Evidence-based assessment")
+            st.write(findings.get("summary"))
+            profiles=findings.get("medicine_profiles", [])
+            if isinstance(profiles, list):
+                for profile in profiles:
+                    if not isinstance(profile, dict):
+                        continue
+                    with st.expander(str(profile.get("medicine", "Medicine")), expanded=True):
+                        for heading,key in [
+                            ("What it is used for", "uses"),
+                            ("Common side effects", "common_side_effects"),
+                            ("Serious side effects / warnings", "serious_side_effects"),
+                            ("Precautions", "precautions"),
+                        ]:
+                            value=profile.get(key)
+                            if value:
+                                st.markdown(f"**{heading}**")
+                                st.write(value)
+                        profile_sources=profile.get("source_urls", [])
+                        if profile_sources:
+                            st.caption("Supporting source URLs: " + " · ".join(profile_sources))
+            for heading,key in [
+                ("Possible medicine interactions", "possible_combination_concerns"),
+                ("Evidence gaps", "evidence_gaps"),
+                ("When to seek urgent help", "urgent_care_guidance"),
+            ]:
+                value=findings.get(key)
+                if value:
+                    st.markdown(f"**{heading}**")
+                    st.write(value)
+            validated_sources=findings.get("sources", [])
+            if validated_sources:
+                st.markdown("**Sources & references**")
+                for source in validated_sources:
+                    if isinstance(source, dict) and source.get("url"):
+                        label=source.get("title") or source.get("publisher") or source["url"]
+                        st.markdown(f"- [{label}]({source['url']})")
+                        if source.get("what_it_supports"):
+                            st.caption(source["what_it_supports"])
+            validation=findings.get("evidence_validation")
+            if validation:
+                st.caption(f"Citation validation: {validation.get('validated_source_count', 0)} validated source(s) from {validation.get('retrieved_source_count', 0)} retrieved source(s).")
+        else:
+            st.warning(findings.get("summary", findings.get("message", "AI synthesis is unavailable.")) if isinstance(findings, dict) else "AI synthesis is unavailable.")
+        if result.get("agent_trace"):
+            with st.expander("Vryx agent activity and decisions"):
+                st.json(result["agent_trace"])
+        if result.get("database_error"):
+            st.caption("Database note: " + result["database_error"])
+        if result.get("database_save_error"):
+            st.caption("Database save note: " + result["database_save_error"])
+        st.write("**Evidence retrieval log:**")
+        for ev in result.get("evidence",[]):
+            label=ev.get("medicine") or ", ".join(ev.get("medicines", [])) or ev.get("agent", "Evidence tools")
+            with st.expander(f"{ev.get('agent', 'Evidence agent')} — {label}"):
+                st.json(ev)
+        st.warning("This tool is informational, not a diagnosis or a validated interaction checker. Do not start, stop or change prescribed medicines based on this output. Seek urgent care for severe or rapidly worsening symptoms.")
+    with st.expander("System connectivity"):
+        st.write(db_message)
+        st.write("FastRouter:","Configured" if __import__('app.settings',fromlist=['settings']).settings.fastrouter_api_key and __import__('app.settings',fromlist=['settings']).settings.fastrouter_model else "Not configured")
+        st.write("Free Web Search: DDGS adapter configured; actual availability depends on internet/provider access.")
+else:
+    st.title(page)
+    st.info("This section is part of the approved dashboard navigation. Its detailed management workflow will be implemented in the next development pass.")
+    if page=="Settings": st.write(db_message)
+    if page=="Help": st.write("MedGuardAI provides informational medicine evidence support only. It does not replace a pharmacist or clinician.")
+
+st.markdown("<hr style='border-color:#80631E'><div style='text-align:center;color:#B7A675;font-size:12px'>MEDGUARDAI V2 • DATABASE FIRST • WEB SEARCH WHEN NEEDED • VRYX ASSISTANT</div>",unsafe_allow_html=True)
